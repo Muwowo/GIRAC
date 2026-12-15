@@ -17,7 +17,7 @@ class Training:
     episodes: int = 100
     horizon: int = 200
     warmup_steps: int = 2000
-    update_every: int = 1
+    update_every: int = 10
     batch_size: int = 128
     buffer_size: int = 100_000
     lr_actor: float = 3e-4
@@ -28,10 +28,10 @@ class Training:
     noise_decay: float = 0.995
     noise_floor: float = 0.01
     switch_episode: int = 75
-    ramp_episodes: int = 50
-    ramp_origin: str = "training_start"
+    ramp_episodes: int = 25
+    ramp_origin: str = "robust_phase"
     epsilon_max: float = 0.25
-    alpha_start: float = 0.2
+    alpha_start: float = 0.0
     alpha_max: float = 0.4
     pgd_steps: int = 5
 
@@ -143,15 +143,17 @@ class GIRAC:
             delta = torch.clamp(delta.detach() - step * gradient.sign(), -radius, radius)
         return states + delta
 
-    def update(self, episode):
-        batch_size = self.training.batch_size
-        if len(self.replay) < batch_size:
-            return
-        s, a, r, next_s, terminal = zip(*random.sample(self.replay, batch_size))
-        s, a, r, next_s, terminal = (
-            torch.as_tensor(np.asarray(value), dtype=torch.float32, device=self.device)
-            for value in (s, a, r, next_s, terminal)
+    def sample_batch(self):
+        batch = random.sample(self.replay, self.training.batch_size)
+        return tuple(
+            torch.as_tensor(np.asarray(field), dtype=torch.float32, device=self.device)
+            for field in zip(*batch)
         )
+
+    def update(self, episode):
+        if len(self.replay) < self.training.batch_size:
+            return
+        s, a, r, next_s, terminal = self.sample_batch()
         discount = self.training.gamma * (1 - terminal[:, None])
         reward = r[:, None]
         with torch.no_grad():
@@ -172,15 +174,18 @@ class GIRAC:
             objective -= alpha * self.robust(s, command).mean()
         optimize(self.actor_optimizer, objective)
 
-        with torch.no_grad():
-            tau = self.training.tau
-            for target, online in (
-                (self.target_actor, self.actor),
-                (self.target_nominal, self.nominal),
-                (self.target_robust, self.robust),
-            ):
-                for destination, source in zip(target.parameters(), online.parameters()):
-                    destination.copy_(tau * source + (1 - tau) * destination)
+        self.soft_update()
+
+    @torch.no_grad()
+    def soft_update(self):
+        tau = self.training.tau
+        for target, online in (
+            (self.target_actor, self.actor),
+            (self.target_nominal, self.nominal),
+            (self.target_robust, self.robust),
+        ):
+            for destination, source in zip(target.parameters(), online.parameters()):
+                destination.copy_(tau * source + (1 - tau) * destination)
 
 
 def optimize(optimizer, loss):

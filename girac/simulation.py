@@ -1,6 +1,18 @@
 """Bounded control and the nonlinear numerical process."""
 
+import math
+
 import numpy as np
+
+
+def _dot(values, weights):
+    # A fixed accumulation order avoids BLAS-dependent rounding in feedback.
+    if not hasattr(math, "fma"):
+        return np.dot(values, weights)
+    total = 0.0
+    for value, weight in zip(values, weights):
+        total = math.fma(float(value), weight, total)
+    return np.float64(total)
 
 
 def nonlinear_transition(controls, observations, outputs, applied, gains):
@@ -11,19 +23,19 @@ def nonlinear_transition(controls, observations, outputs, applied, gains):
     u = applied * input_gain
     previous = controls[-1] * input_gain
     next_o = np.array([
-        o[:, 0] @ np.array([0.40, 0.12, 0.08, 0.05])
+        _dot(o[:, 0], (0.40, 0.12, 0.08, 0.05))
         + 0.15 * np.tanh(u[0]) + 0.08 * np.tanh(previous[0]) + 0.10 * coupling_gain * o[0, 1],
-        o[:, 1] @ np.array([0.38, 0.12, 0.08, 0.05])
+        _dot(o[:, 1], (0.38, 0.12, 0.08, 0.05))
         + 0.12 * coupling_gain * np.tanh(o[0, 0] * u[0])
         + 0.10 * np.tanh(u[1]) + 0.06 * np.tanh(previous[1]),
-        o[:, 2] @ np.array([0.36, 0.12, 0.08, 0.05])
+        _dot(o[:, 2], (0.36, 0.12, 0.08, 0.05))
         + 0.10 * coupling_gain * np.tanh(o[0, 0] * o[0, 1])
         + 0.08 * np.tanh(u[0] + u[1]) + 0.06 * coupling_gain * o[0, 0] * np.tanh(u[1]),
     ])
     next_o = np.clip(observation_gain * next_o, -0.95, 0.95)
     next_y = output_gain * (
-        y @ np.array([0.38, 0.12, 0.08, 0.05]) + next_o @ np.array([0.10, 0.08, 0.06])
-        + o[0] @ np.array([0.06, 0.05, 0.04]) + 0.05 * np.tanh(u[0]) + 0.04 * np.tanh(u[1])
+        _dot(y, (0.38, 0.12, 0.08, 0.05)) + _dot(next_o, (0.10, 0.08, 0.06))
+        + _dot(o[0], (0.06, 0.05, 0.04)) + 0.05 * np.tanh(u[0]) + 0.04 * np.tanh(u[1])
     )
     return next_o.astype(np.float32), np.array([np.clip(next_y, -2.5, 2.5)], dtype=np.float32)
 

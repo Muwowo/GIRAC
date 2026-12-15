@@ -1,63 +1,67 @@
 # GIRAC
 
-Gain-Invariant Robust Actor-Critic for zero-shot cross-condition process control. GIRAC trains in one operating condition and evaluates the frozen actor in other conditions. The actor uses normalized histories, first differences, and tracking features. A nominal critic and a robust critic guide training. The robust target uses projected gradient descent (PGD) on observation and output histories.
+**Gain-Invariant Robust Actor–Critic** for industrial process control under varying actuator gains.
 
-## Install
+GIRAC reads a short history of measurements, commands and tracking errors. A nominal critic learns from the recorded transitions. A second critic evaluates perturbations to the measurement history. At deployment, only the actor runs.
 
-Use Python 3.11 or newer and create a virtual environment.
+[Experiments](experiments/README.md) · [Scores](data/scores.csv) · [Pretrained models](https://github.com/Muwowo/GIRAC/releases/tag/v0.2.0) · [Custom processes](docs/process.md)
 
-```sh
+![GIRAC feedback and nominal command replay across four actuator gains](docs/feedback.png)
+
+*Feedback versus replay on the nonlinear process. Both trials start from the same history. The dashed vertical lines mark the gain change and recovery. Bars show mean absolute departures from the unit-gain output during the pulse.*
+
+## Quick start
+
+Use Python 3.13 to reproduce the CPU experiments. Run the commands from the repository root.
+
+```bash
+git clone https://github.com/Muwowo/GIRAC.git
+cd GIRAC
 python -m venv .venv
 source .venv/bin/activate
+python -m pip install -c constraints.txt -e '.[experiments]'
+python -m experiments.tables
 ```
 
-For an NVIDIA GPU, install a compatible CUDA build of PyTorch in this environment using the [PyTorch installation selector](https://pytorch.org/get-started/locally/). The RTX 5070 Ti requires a build with Blackwell support.
+On Windows, activate with `.venv\Scripts\Activate.ps1` in PowerShell. The last command builds Tables 1–4 and B.1 from the included data and writes CSV files to `runs/tables/`. It needs no model download.
 
-```sh
-python -m pip install -e .
+### Evaluate a trained controller
+
+```bash
+python -m experiments.fetch nns
+python -m experiments.nns.pulses --cohort archive --method GIRAC
 ```
 
-The CLI selects `cuda:0`, then `mps`, then `cpu`. Use `--device` to select a backend explicitly. Checkpoints can be loaded on any supported backend.
+This runs the five transferred policies on the nonlinear process equations. For each starting history, the controller sees four gain pulses and a unit-gain reference. The reference mean deviation is **0.0253** and the tracking MAE is **0.0413**. Per-trial scores and trajectories go to `runs/nns/selection/`.
 
-## Run the nonlinear numerical system
+### Train a new controller
 
-The included NNS records are synthetic. The equation-based configuration trains in WC1 and evaluates the final actor from held-out histories in WC1–WC3.
-
-```sh
-python -m girac run --config configs/nns_exact.json --output runs/nns --seeds 17
+```bash
+python -m experiments.shared.train_matched --case nns --mode GIRAC --seed 17 --device cpu
+python -m experiments.nns.pulses --cohort matched --method GIRAC --run 17 --policies runs/nns/policies
 ```
 
-To reproduce the CPU reference in [`reference/nns_exact_summary.csv`](reference/nns_exact_summary.csv), use the full seed list and a fresh output directory:
+This example trains directly on the equations. For the fitted-simulator protocol in Table 1, see [NNS transfer](experiments/nns/README.md). Training defaults to `cuda:0`, then `mps`, then `cpu`. The paper's pulse evaluations run on CPU.
 
-```sh
-python -m girac run --config configs/nns_exact.json --output runs/nns_cpu \
-  --seeds 17 117 217 317 417 --device cpu
+## Repository
+
+```text
+girac/               Encoder, actor, critics, training and process interface
+configs/             Process definitions and training schedules
+experiments/
+  shared/            Training loops and matched baselines
+  nns/               Simulator transfer, direct training and gain tests
+  steam/             Forecasting, drum-level control and paired training
+  sintering/         Operating ranges and feasible command changes
+  tables.py          Paper tables
+  figures.py         Figures 4–14
+  scores.py          Per-policy scores
+data/                Process records, trial summaries and supplementary scores
+tests/               Training, dynamics and scoring checks
 ```
 
-The CPU reference uses Python 3.13.9, NumPy 2.3.5, and PyTorch 2.12.1. Results can vary across backends. The paper's original GIRAC benchmark training used an NVIDIA GeForce RTX 5070 Ti. The CPU reference corresponds to the supplementary equation-based evaluation.
-
-`configs/nns_reported.json` runs the original NNS fitted-simulator protocol. It refits the observation and output models from the included NNS series before training and evaluating fresh actors. The same `run` command accepts this configuration.
-
-## Use your own records
-
-Copy `configs/process_example.json` and set the CSV paths, channel counts, history length, targets, and limits. Each CSV holds one condition, in time order. The first condition is the training source.
-
-- Name columns `u1,...,uM` for inputs, `o1,...,oN` for observations, and `y1,...,yP` for outputs. Set `dimensions` to `[M,N,P]`. An optional numeric `time` column must increase strictly.
-- Align each input with the transition into the row in which it is recorded. Each chronological fit, validation, and test block must contain more rows than the history window.
-- With `source_minmax`, specify targets and bounds on the scale fitted to the source training block. Divide slew limits by the input span. Use `identity` for records already in controller coordinates. CSV paths are relative to the configuration file.
-
-```sh
-python -m girac fit --config configs/process_example.json --output runs/process --seed 17
-python -m girac evaluate --config configs/process_example.json \
-  --run runs/process --output runs/process_eval
-```
-
-The generic interface fits observation and output models and evaluates the source actor without updating it on target conditions.
-
-## Outputs
-
-`run` writes `summary.csv`. Each fit saves model weights, the training curve, and a manifest. Evaluation writes `metrics.csv` and `trajectories.csv`, including tracking errors, rewards, and requested and applied inputs. The manifests record the configuration, seeds, data hashes, and device.
+[Reproduce the experiments](experiments/README.md) for *Dual-critic reinforcement learning for robust control of industrial processes under varying actuator gains*. See the [data guide](data/README.md) for sources, file formats and metrics.
 
 ## License
 
-[MuLan Permissive Software License, Version 2](LICENSE).
+The software is released under the [Mulan Permissive Software License, Version 2](LICENSE). The steam generator record is distributed by [DaISy, KU Leuven](https://homes.esat.kuleuven.be/~tokka/daisydata.html).

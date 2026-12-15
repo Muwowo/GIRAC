@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "girac"
-version = "0.1.0"
+version = "0.2.0"
 description = "Gain-Invariant Robust Actor-Critic for cross-condition process control"
 readme = "README.md"
 license = "MulanPSL-2.0"
@@ -12,8 +12,15 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "torch>=2.4"]
 
+[project.optional-dependencies]
+experiments = ["pandas>=2.1", "scipy>=1.11", "matplotlib>=3.8"]
+test = ["pytest>=8"]
+
 [project.scripts]
 girac = "girac.__main__:main"
 
-[tool.setuptools]
-packages = ["girac"]
+[tool.setuptools.packages.find]
+include = ["girac*", "experiments*"]
+
+[tool.ruff]
+line-length = 100

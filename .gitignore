@@ -9,3 +9,12 @@ data/local/
 *.pt
 *.npz
 .DS_Store
+data/steam/steamgen_wc_*.csv
+.ruff_cache/
+.pytest_cache/
+data/nns/policies/
+data/nns/transfer/
+data/nns/simulator/
+data/nns/scores/**/*.gz
+data/steam/models/
+data/steam/policies/
